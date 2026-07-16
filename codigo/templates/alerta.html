@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<title>__TITLE__</title>
+<link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet"/>
+<style>
+  html, body { margin: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  #panel {
+    position: absolute; top: 12px; right: 12px; z-index: 10;
+    background: white; padding: 16px 18px; border-radius: 8px;
+    box-shadow: 0 2px 12px rgba(0,0,0,.18); width: 340px; font-size: 13px;
+    max-height: calc(100vh - 24px); overflow-y: auto;
+  }
+  #panel h4 { margin: 0 0 4px 0; font-size: 15px; line-height: 1.3; }
+  .intro { margin: 0 0 12px 0; color: #555; line-height: 1.45; font-size: 12px; }
+
+  .leyenda { margin: 0 0 14px 0; padding: 10px; background: #fafafa; border-radius: 5px; }
+  .leyenda .fila { display: flex; align-items: flex-start; margin: 5px 0; line-height: 1.35; }
+  .swatch { display: inline-block; width: 13px; height: 13px; border-radius: 3px;
+            margin: 2px 8px 0 0; flex-shrink: 0; border: 1px solid rgba(0,0,0,.15); }
+  .leyenda b { font-size: 12px; }
+  .leyenda span.desc { color: #666; font-size: 11.5px; }
+
+  .control { margin: 0 0 14px 0; padding-top: 12px; border-top: 1px solid #eee; }
+  .control .titulo { font-weight: 600; font-size: 12.5px; display: block; margin-bottom: 3px; }
+  .control .ayuda { color: #666; font-size: 11.5px; line-height: 1.45; margin: 0 0 8px 0; }
+  .control input[type=range] { width: 100%; cursor: pointer; margin: 2px 0; }
+  .control .lectura {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-variant-numeric: tabular-nums; margin-top: 2px;
+  }
+  .control .lectura .val { font-weight: 700; font-size: 14px; color: #880e4f; }
+  .control .lectura .equiv { color: #666; font-size: 11px; text-align: right; white-space: pre-line; }
+  .escala { display: flex; justify-content: space-between; color: #999; font-size: 10px; margin-top: 1px; }
+  .efecto { margin-top: 8px; font-size: 11.5px; line-height: 1.5; }
+  .efecto div { display: flex; gap: 6px; margin: 3px 0; color: #555; }
+  .efecto .f { font-weight: 700; color: #880e4f; flex-shrink: 0; width: 11px; }
+  .formula {
+    background: #f3f0f7; border-radius: 4px; padding: 7px 8px; margin: 7px 0 0 0;
+    font-size: 11px; line-height: 1.5; color: #4a3a52;
+  }
+
+  .nota {
+    background: #fff8e1; border-left: 3px solid #ffb300; padding: 9px 10px;
+    border-radius: 4px; font-size: 11.5px; line-height: 1.45; color: #5d4037;
+    margin: 0 0 12px 0;
+  }
+  .nota b { color: #3e2723; }
+
+  #stats {
+    padding: 11px; background: #880e4f; color: white; border-radius: 5px;
+    font-variant-numeric: tabular-nums; margin-bottom: 8px;
+  }
+  #stats .cifra { font-size: 15px; font-weight: 700; }
+  #stats .comunas { font-size: 11.5px; opacity: .92; margin-top: 5px; line-height: 1.45; }
+  #stats .delta {
+    font-size: 11.5px; margin-top: 7px; padding-top: 6px; font-weight: 600;
+    border-top: 1px solid rgba(255,255,255,.28);
+  }
+
+  #reset {
+    width: 100%; padding: 8px; border: 1px solid #ccc; background: white;
+    border-radius: 5px; cursor: pointer; font-size: 12px; color: #444;
+  }
+  #reset:hover { background: #f5f5f5; }
+  #reset[disabled] { opacity: .45; cursor: default; }
+
+  #tooltip {
+    position: absolute; z-index: 20; display: none; max-width: 260px;
+    background: white; padding: 11px 13px; border-radius: 6px; font-size: 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.22); pointer-events: auto;
+  }
+  #tooltip .cabecera { display: flex; align-items: center; font-weight: 700; margin-right: 16px; }
+  #tooltip .comuna { color: #777; margin: 1px 0 7px 0; font-size: 11px; }
+  #tooltip .dato { display: flex; justify-content: space-between; gap: 12px; margin: 3px 0;
+                   font-variant-numeric: tabular-nums; }
+  #tooltip .dato .k { color: #666; }
+  #tooltip .dato .v { font-weight: 600; }
+  #tooltip .cerrar { position: absolute; top: 5px; right: 8px; cursor: pointer;
+                     color: #999; font-size: 15px; line-height: 1; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="tooltip"><span class="cerrar">&times;</span><div id="tt-cuerpo"></div></div>
+
+<div id="panel">
+  <h4>__PANEL_TITULO__</h4>
+  <p class="intro">
+    Cada polígono es un <b>distrito censal</b> del Gran Santiago. Se pinta según el cruce de
+    dos cosas: cuánta <b>construcción de departamentos</b> espera el modelo, y cuánto
+    <b>hacinamiento</b> hay hoy.
+  </p>
+
+  <div class="leyenda">
+    <div class="fila"><span class="swatch" style="background:#880e4f"></span>
+      <div><b>Próxima alerta</b><br><span class="desc">Se espera construcción <b>y</b> ya hay hacinamiento crítico → vigilar</span></div></div>
+    <div class="fila"><span class="swatch" style="background:#c62828"></span>
+      <div><b>Solo densificación</b><br><span class="desc">Se espera construcción, pero hoy no hay hacinamiento crítico</span></div></div>
+    <div class="fila"><span class="swatch" style="background:#e65100"></span>
+      <div><b>Solo hacinamiento</b><br><span class="desc">Hay hacinamiento crítico, pero no se espera construcción</span></div></div>
+    <div class="fila"><span class="swatch" style="background:#eeeeee"></span>
+      <div><b>Sin señal</b><br><span class="desc">Ninguna de las dos</span></div></div>
+  </div>
+
+  <div class="control">
+    <span class="titulo">1. ¿Cuánto pesa lo que hacen los vecinos?</span>
+    <p class="ayuda">
+      Los departamentos no se construyen al azar: donde ya construyeron alrededor, es más
+      probable que construyan aquí. Este control decide cuánto peso darle al
+      <b>promedio del vecindario</b> al estimar la construcción de cada distrito.
+    </p>
+    <div class="formula">
+      construcción esperada&nbsp;=&nbsp;<b id="f-rho">0,273</b> × <b>promedio de los vecinos</b>
+      &nbsp;+&nbsp; lo que aportan las características propias del distrito
+      <i>(inmigración, arriendo, ubicación…)</i>
+    </div>
+    <input type="range" id="rho" min="0" max="0.6" step="any"/>
+    <div class="lectura"><span class="val" id="rho-val"></span><span class="equiv" id="rho-eq"></span></div>
+    <div class="escala"><span>0 · cada distrito solo</span><span>0,6 · manda el vecindario</span></div>
+    <div class="efecto">
+      <div><span class="f">↓</span><span>En <b>0</b> ignoras a los vecinos: cada distrito se juzga
+        solo por sus propias características.</span></div>
+      <div><span class="f">↑</span><span>Al <b>subirlo</b>, un distrito rodeado de construcción
+        hereda esa presión aunque él mismo aún no haya construido → aparecen zonas nuevas
+        alrededor de los focos ya conocidos.</span></div>
+    </div>
+  </div>
+
+  <div class="control">
+    <span class="titulo">2. ¿Cuánta construcción cuenta como “mucha”?</span>
+    <p class="ayuda">
+      Hay que decidir desde qué punto un distrito tiene <b>alta densificación esperada</b>.
+      No existe un número correcto, así que el corte es <b>relativo</b>: se marca al grupo
+      de distritos con más construcción esperada.
+    </p>
+    <input type="range" id="qpred" min="50" max="95" step="any"/>
+    <div class="lectura"><span class="val" id="qpred-val"></span><span class="equiv" id="qpred-eq"></span></div>
+    <div class="escala"><span>50 · la mitad</span><span>95 · solo lo extremo</span></div>
+    <div class="efecto">
+      <div><span class="f">↑</span><span><b>Subirlo</b>: corte más exigente → califican menos
+        distritos → el mapa se enfoca en lo más extremo.</span></div>
+      <div><span class="f">↓</span><span><b>Bajarlo</b>: corte más laxo → califican más
+        distritos → la red se amplía.</span></div>
+    </div>
+  </div>
+
+  <div class="control">
+    <span class="titulo">3. ¿Cuánto hacinamiento cuenta como “crítico”?</span>
+    <p class="ayuda">
+      Lo mismo que el anterior, pero sobre el hacinamiento que <b>ya existe hoy</b>: desde
+      qué porcentaje de viviendas hacinadas consideramos que un distrito está crítico.
+    </p>
+    <input type="range" id="qhac" min="50" max="95" step="any"/>
+    <div class="lectura"><span class="val" id="qhac-val"></span><span class="equiv" id="qhac-eq"></span></div>
+    <div class="escala"><span>50 · la mitad</span><span>95 · solo lo extremo</span></div>
+    <div class="efecto">
+      <div><span class="f">↑</span><span><b>Subirlo</b>: solo los distritos más hacinados
+        cuentan como críticos.</span></div>
+      <div><span class="f">↓</span><span><b>Bajarlo</b>: entran también distritos con
+        hacinamiento moderado.</span></div>
+    </div>
+  </div>
+
+  <div class="nota">
+    <b>No existe un corte “correcto”.</b> Subir los controles 2 y 3 deja solo los casos más
+    extremos (menos distritos, más focalizado); bajarlos amplía la red. Si una comuna
+    <b>sigue apareciendo</b> aunque muevas bastante el umbral, es una señal robusta. Si
+    aparece y desaparece con un movimiento chico, tómala con cautela.
+  </div>
+
+  <div id="stats"></div>
+  <button id="reset">↺ Volver a los valores del Hito 3</button>
+  <p class="intro" style="margin:10px 0 0 0; font-size:11px;">
+    Haz clic en un distrito para ver sus datos. Al mover el control 1 el modelo
+    <b>no</b> se reajusta: sus coeficientes quedan fijos y solo cambia el peso del contagio.
+  </p>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+<!-- deck.gl como bundle UMD (trae luma.gl empaquetado): expone el global `deck`
+     con todas las capas. Evita el drift de dependencias transitivas que aparece
+     al resolver @deck.gl/* y @luma.gl/core por separado desde un CDN de modulos. -->
+<script src="https://unpkg.com/deck.gl@9.0.38/dist.min.js"></script>
+
+<script>
+const {MapboxOverlay, GeoJsonLayer, TextLayer} = deck;
+
+// DISTRITOS/COMUNAS: geometria (GeoJSON, unico formato que acepta GeoJsonLayer).
+// Cada feature solo lleva un `id` entero; los atributos van en DATOS como arrays
+// paralelos indexados por ese id.
+const DISTRITOS = __DISTRITOS_GEOJSON__;
+const COMUNAS = __COMUNAS_GEOJSON__;
+const ETIQUETAS = __ETIQUETAS__;   // nombre + centroide de cada comuna
+const DATOS = __DATOS__;
+const RHO_AJUSTADO = __RHO_AJUSTADO__;   // rho estimado por el modelo Lag
+const Q_HITO3 = __Q_HITO3__;             // percentil usado en la figura del Hito 3 (2/3)
+
+const N = DATOS.Wy.length;
+
+// Orden y colores identicos al np.select de proyecto_hito3.py:
+// 0 proxima alerta, 1 solo densificacion, 2 solo hacinamiento, 3 sin senal.
+const CATS = ["Próxima alerta", "Solo densificación", "Solo hacinamiento", "Sin señal"];
+const COLORES = [[136,14,79], [198,40,40], [230,81,0], [238,238,238]];
+
+const predy = new Float64Array(N);
+const cat = new Uint8Array(N);
+// `cat` se muta en sitio, así que su referencia nunca cambia y deck.gl no
+// reevaluaría getFillColor. Este contador es lo que dispara el repintado.
+let version = 0;
+
+// Hacinamiento no depende de rho: se ordena una sola vez.
+const hacOrdenado = Float64Array.from(
+  Array.from(DATOS.hac).filter((v) => v !== null && Number.isFinite(v))
+).sort();
+
+// Cuantil con interpolacion lineal — el mismo criterio que pandas .quantile() por
+// defecto. Un sorted[floor(q*n)] daria otro corte y la demo no coincidiria con el
+// analisis. Los NaN se excluyen antes, igual que hace pandas.
+function cuantil(ordenado, q) {
+  const n = ordenado.length;
+  if (n === 0) return NaN;
+  if (n === 1) return ordenado[0];
+  const pos = (n - 1) * q;
+  const lo = Math.floor(pos), hi = Math.ceil(pos);
+  if (lo === hi) return ordenado[lo];
+  return ordenado[lo] + (pos - lo) * (ordenado[hi] - ordenado[lo]);
+}
+
+function ordenarFinitos(arr) {
+  return Float64Array.from(Array.from(arr).filter(Number.isFinite)).sort();
+}
+
+// Percentil que le corresponde a un valor dentro de una distribucion ordenada
+// (solo para mostrarlo en el tooltip).
+function percentilDe(ordenado, v) {
+  if (!Number.isFinite(v) || ordenado.length === 0) return NaN;
+  let lo = 0, hi = ordenado.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ordenado[m] < v) lo = m + 1; else hi = m; }
+  return 100 * lo / (ordenado.length - 1 || 1);
+}
+
+const fmt1 = (v) => v.toLocaleString('es-CL', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+const pct = (v) => Number.isFinite(v) ? fmt1(100 * v) + '%' : 'sin dato';
+
+let predyOrdenado = null, tPred = NaN, tHac = NaN;
+// Comunas con al menos un distrito en alerta. Lo usan el panel y las etiquetas
+// del mapa, que se resaltan igual que en las figuras estaticas del Hito 2 y 3.
+let comunasAlerta = new Set();
+
+// Resultado con los valores del Hito 3. Se calcula una vez al cargar y sirve de
+// referencia: el panel muestra cuanto se aleja la configuracion actual de la que
+// respalda el analisis publicado, para que el efecto de mover un slider sea legible.
+function contarAlerta(rho, qPred, qHac) {
+  const p = new Float64Array(N);
+  for (let i = 0; i < N; i++) p[i] = rho * DATOS.Wy[i] + DATOS.Xb[i];
+  const tP = cuantil(ordenarFinitos(p), qPred);
+  const tH = cuantil(hacOrdenado, qHac);
+  let n = 0;
+  const c = new Set();
+  for (let i = 0; i < N; i++) {
+    if (p[i] > tP && DATOS.hac[i] > tH) { n++; if (DATOS.comuna[i]) c.add(DATOS.comuna[i]); }
+  }
+  return {distritos: n, comunas: c.size};
+}
+const BASE = contarAlerta(RHO_AJUSTADO, Q_HITO3, Q_HITO3);
+
+function recalcular() {
+  const rho = +document.getElementById('rho').value;
+  const qPred = +document.getElementById('qpred').value / 100;
+  const qHac = +document.getElementById('qhac').value / 100;
+
+  // predy(rho) = rho * Wy + Xb. Wy (densificacion observada de los vecinos) y Xb
+  // (aporte de las variables propias) son fijos: no dependen de rho. Por eso mover
+  // el slider es un multiply-add por distrito y no hace falta la matriz de pesos.
+  for (let i = 0; i < N; i++) predy[i] = rho * DATOS.Wy[i] + DATOS.Xb[i];
+
+  predyOrdenado = ordenarFinitos(predy);
+  tPred = cuantil(predyOrdenado, qPred);
+  tHac = cuantil(hacOrdenado, qHac);
+
+  let nAlerta = 0, nAltoPred = 0, nAltoHac = 0;
+  comunasAlerta = new Set();
+  for (let i = 0; i < N; i++) {
+    // NaN > x es false en JS igual que en pandas: los distritos sin hacinamiento
+    // calculable caen a "sin senal", como en la figura estatica.
+    const altoPred = predy[i] > tPred;
+    const altoHac = DATOS.hac[i] > tHac;
+    if (altoPred) nAltoPred++;
+    if (altoHac) nAltoHac++;
+    cat[i] = altoPred && altoHac ? 0 : altoPred ? 1 : altoHac ? 2 : 3;
+    if (cat[i] === 0) { nAlerta++; if (DATOS.comuna[i]) comunasAlerta.add(DATOS.comuna[i]); }
+  }
+
+  // Etiquetas vivas: el control es el numero crudo, pero se muestra siempre
+  // traducido a algo concreto (que significa, cuantos distritos, que % de hacinadas).
+  const rhoTxt = rho.toLocaleString('es-CL', {minimumFractionDigits: 3, maximumFractionDigits: 3});
+  document.getElementById('rho-val').textContent = rhoTxt;
+  document.getElementById('f-rho').textContent = rhoTxt;
+  const pesoVecinos = `el vecindario pesa\nun ${Math.round(rho * 100)}%`;
+  document.getElementById('rho-eq').textContent =
+    Math.abs(rho - RHO_AJUSTADO) < 5e-4 ? `${pesoVecinos}\n(valor estimado)` : pesoVecinos;
+
+  document.getElementById('qpred-val').textContent = fmt1(qPred * 100);
+  document.getElementById('qpred-eq').textContent =
+    `marca ${nAltoPred} de ${N} distritos\n(los de más construcción)`;
+  document.getElementById('qhac-val').textContent = fmt1(qHac * 100);
+  document.getElementById('qhac-eq').textContent =
+    `desde ${pct(tHac)} de viviendas\nhacinadas (${nAltoHac} de ${N})`;
+
+  const lista = [...comunasAlerta].sort((a, b) => a.localeCompare(b, 'es'));
+  const stats = document.getElementById('stats');
+  stats.replaceChildren();
+  const cifra = document.createElement('div');
+  cifra.className = 'cifra';
+  cifra.textContent = `${nAlerta} distritos en próxima alerta · ${lista.length} comunas`;
+  const coms = document.createElement('div');
+  coms.className = 'comunas';
+  coms.textContent = lista.length ? lista.join(' · ') : 'Ninguna comuna con distritos en alerta';
+  stats.append(cifra, coms);
+
+  // Cuanto se alejo de los valores del Hito 3: hace visible el efecto de mover
+  // cualquier slider, sin tener que recordar de que numero se venia.
+  if (!esHito3()) {
+    const dd = nAlerta - BASE.distritos, dc = lista.length - BASE.comunas;
+    const signo = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v);
+    const delta = document.createElement('div');
+    delta.className = 'delta';
+    delta.textContent =
+      `${signo(dd)} distritos · ${signo(dc)} comunas respecto del Hito 3 (${BASE.distritos} y ${BASE.comunas})`;
+    stats.append(delta);
+  }
+
+  document.getElementById('reset').disabled = esHito3();
+  version++;
+  overlay.setProps({layers: capas()});
+}
+
+function esHito3() {
+  return Math.abs(+document.getElementById('rho').value - RHO_AJUSTADO) < 1e-9
+      && Math.abs(+document.getElementById('qpred').value / 100 - Q_HITO3) < 1e-9
+      && Math.abs(+document.getElementById('qhac').value / 100 - Q_HITO3) < 1e-9;
+}
+
+function capas() {
+  return [
+    new GeoJsonLayer({
+      id: 'distritos',
+      data: DISTRITOS,
+      filled: true, stroked: true,
+      getFillColor: (f) => COLORES[cat[f.properties.id]],
+      getLineColor: [255, 255, 255],
+      getLineWidth: 8,
+      lineWidthMinPixels: 0.3,
+      opacity: 0.92,
+      pickable: true,
+      onClick: (info) => { mostrarTooltip(info); tClic = Date.now(); return true; },
+      updateTriggers: {getFillColor: version},
+    }),
+    new GeoJsonLayer({
+      id: 'comunas',
+      data: COMUNAS,
+      filled: false, stroked: true,
+      getLineColor: [51, 51, 51, 215],
+      getLineWidth: 22,
+      lineWidthMinPixels: 0.8,
+      pickable: false,
+    }),
+    // Nombres de comuna, con el mismo criterio visual que las figuras estaticas:
+    // las que tienen algun distrito en alerta van mas grandes y en magenta; el
+    // resto queda de apoyo. Al mover los sliders el resaltado se actualiza solo.
+    new TextLayer({
+      id: 'etiquetas-comunas',
+      data: ETIQUETAS,
+      getPosition: (d) => [d.lon, d.lat],
+      getText: (d) => d.nombre,
+      getSize: (d) => (comunasAlerta.has(d.nombre) ? 13 : 10),
+      getColor: (d) => (comunasAlerta.has(d.nombre) ? [136, 14, 79] : [90, 90, 90]),
+      sizeUnits: 'pixels',
+      fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+      fontWeight: 600,
+      background: true,
+      getBackgroundColor: (d) => (comunasAlerta.has(d.nombre) ? [255, 255, 255, 235] : [255, 255, 255, 150]),
+      backgroundPadding: [4, 2],
+      getBorderColor: [136, 14, 79],
+      getBorderWidth: (d) => (comunasAlerta.has(d.nombre) ? 1 : 0),
+      characterSet: 'auto',
+      pickable: false,
+      updateTriggers: {
+        getSize: version, getColor: version,
+        getBackgroundColor: version, getBorderWidth: version,
+      },
+    }),
+  ];
+}
+
+// Tooltip al clic. Se inserta con textContent y no innerHTML: aunque aca el
+// contenido sea numerico y nombres de comuna, es la regla del patron para
+// cualquier dato que venga del analisis.
+const tooltip = document.getElementById('tooltip');
+const ttCuerpo = document.getElementById('tt-cuerpo');
+let tClic = 0;
+
+function fila(k, v) {
+  const d = document.createElement('div');
+  d.className = 'dato';
+  const ke = document.createElement('span'); ke.className = 'k'; ke.textContent = k;
+  const ve = document.createElement('span'); ve.className = 'v'; ve.textContent = v;
+  d.append(ke, ve);
+  return d;
+}
+
+function mostrarTooltip(info) {
+  if (!info.object) return;
+  const i = info.object.properties.id;
+  ttCuerpo.replaceChildren();
+
+  const cabecera = document.createElement('div');
+  cabecera.className = 'cabecera';
+  const punto = document.createElement('span');
+  punto.className = 'swatch';
+  punto.style.background = `rgb(${COLORES[cat[i]].join(',')})`;
+  cabecera.appendChild(punto);
+  cabecera.appendChild(document.createTextNode(CATS[cat[i]]));
+
+  const comuna = document.createElement('div');
+  comuna.className = 'comuna';
+  comuna.textContent = `${DATOS.comuna[i] || 'Comuna sin identificar'} · distrito ${DATOS.id[i]}`;
+
+  ttCuerpo.append(cabecera, comuna);
+  ttCuerpo.append(fila('Construcción esperada', `percentil ${fmt1(percentilDe(predyOrdenado, predy[i]))}`));
+  ttCuerpo.append(fila('  ↳ corte actual', `percentil ${fmt1(+document.getElementById('qpred').value)}`));
+  ttCuerpo.append(fila('Viviendas hacinadas', pct(DATOS.hac[i])));
+  ttCuerpo.append(fila('  ↳ corte actual', `${pct(tHac)} o más`));
+  ttCuerpo.append(fila('Deptos. nuevos 2017–2024', DATOS.delta[i].toLocaleString('es-CL')));
+
+  const cont = document.getElementById('map').getBoundingClientRect();
+  let left = info.x + 14, top = info.y + 14;
+  tooltip.style.display = 'block';
+  if (left + tooltip.offsetWidth > cont.width) left = info.x - tooltip.offsetWidth - 14;
+  if (top + tooltip.offsetHeight > cont.height) top = info.y - tooltip.offsetHeight - 14;
+  tooltip.style.left = Math.max(0, left) + 'px';
+  tooltip.style.top = Math.max(0, top) + 'px';
+}
+
+function ocultarTooltip() { tooltip.style.display = 'none'; }
+tooltip.querySelector('.cerrar').addEventListener('click', ocultarTooltip);
+
+const map = new maplibregl.Map({
+  container: 'map',
+  style: '__BASEMAP_URL__',
+  center: [__CENTER_LON__, __CENTER_LAT__],
+  zoom: __ZOOM__,
+});
+const overlay = new MapboxOverlay({interleaved: false, layers: []});
+
+// Recalculo con throttle por animation frame: arrastrar un slider no encola
+// multiples pasadas.
+let pendiente = false;
+function programar() {
+  if (pendiente) return;
+  pendiente = true;
+  requestAnimationFrame(() => { pendiente = false; recalcular(); });
+}
+for (const id of ['rho', 'qpred', 'qhac']) {
+  document.getElementById(id).addEventListener('input', programar);
+}
+
+function volverAHito3() {
+  document.getElementById('rho').value = RHO_AJUSTADO;
+  document.getElementById('qpred').value = Q_HITO3 * 100;
+  document.getElementById('qhac').value = Q_HITO3 * 100;
+  recalcular();
+}
+document.getElementById('reset').addEventListener('click', volverAHito3);
+
+map.on('click', () => { if (Date.now() - tClic > 100) ocultarTooltip(); });
+map.on('load', () => { map.addControl(overlay); volverAHito3(); });
+</script>
+</body>
+</html>
